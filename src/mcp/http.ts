@@ -8,6 +8,7 @@ import type {
 import type { TranslationService } from "../translation/service.js";
 import type { EmailService } from "../email/service.js";
 import type { NotificationService } from "../notification/service.js";
+import type { WeComApprovalHandler } from "../wecom/service.js";
 import { createYkpsMcpServer } from "./server.js";
 
 type PreHandler = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -18,12 +19,14 @@ export function registerMcpHttpRoutes(
   authenticate: PreHandler,
   emailService?: EmailService,
   notificationService?: NotificationService,
+  weComApprovalService?: WeComApprovalHandler,
 ): void {
   app.post("/mcp", { preHandler: authenticate }, async (request, reply) => {
     const server = createYkpsMcpServer(
       translationService,
       emailService,
       notificationService,
+      weComApprovalService,
     );
     const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

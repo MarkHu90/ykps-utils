@@ -4,6 +4,7 @@ import {
   createConfiguredEmailService,
   createConfiguredNotificationService,
   createConfiguredTranslationService,
+  createConfiguredWeComApprovalService,
 } from "./bootstrap.js";
 import { loadHttpConfig } from "./config.js";
 import { createHttpApp } from "./http/app.js";
@@ -12,10 +13,12 @@ async function main(): Promise<void> {
   const config = loadHttpConfig();
   const emailService = createConfiguredEmailService();
   const notificationService = createConfiguredNotificationService(emailService);
+  const weComApprovalService = createConfiguredWeComApprovalService();
   const app = createHttpApp({
     translationService: createConfiguredTranslationService(),
     emailService,
     ...(notificationService === undefined ? {} : { notificationService }),
+    ...(weComApprovalService === undefined ? {} : { weComApprovalService }),
     apiKeys: config.apiKeys,
     host: config.host,
     allowedHosts: config.allowedHosts,

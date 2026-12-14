@@ -21,6 +21,11 @@ import {
   TranslationError,
   type TranslationService,
 } from "../translation/service.js";
+import { WeComError } from "../wecom/client.js";
+import {
+  syncApprovalRequestSchema,
+} from "../wecom/contracts.js";
+import type { WeComApprovalHandler } from "../wecom/service.js";
 
 const translationOutputSchema = z.object({
   provider: z.string(),
@@ -65,10 +70,19 @@ const notificationOutputSchema = z.object({
   })),
 });
 
+const syncWeComApprovalOutputSchema = z.object({
+  spNo: z.string(),
+  templateId: z.string(),
+  status: z.number().int(),
+  logAction: z.enum(["inserted", "updated"]),
+  pendingAction: z.enum(["inserted", "skipped", "not-approved"]),
+});
+
 export function createYkpsMcpServer(
   translationService: TranslationService,
   emailService?: EmailService,
   notificationService?: NotificationService,
+  weComApprovalService?: WeComApprovalHandler,
 ): McpServer {
   const server = new McpServer({
     name: "ykps-utils",
@@ -225,6 +239,42 @@ export function createYkpsMcpServer(
           };
         } catch (error) {
           const message = error instanceof NotificationError
+            ? error.message
+            : "An unexpected error occurred.";
+          return {
+            isError: true,
+            content: [{ type: "text", text: message }],
+          };
+        }
+      },
+    );
+  }
+
+  if (weComApprovalService !== undefined) {
+    server.registerTool(
+      "sync_wecom_approval",
+      {
+        title: "Sync WeCom approval",
+        description:
+          "Fetch a WeCom approval and write its audit log and pending-list rows to PowerSchool. Idempotent by sp_no.",
+        inputSchema: syncApprovalRequestSchema,
+        outputSchema: syncWeComApprovalOutputSchema,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: true,
+        },
+      },
+      async (request) => {
+        try {
+          const output = await weComApprovalService.syncApproval(request.spNo);
+          return {
+            content: [{ type: "text", text: JSON.stringify(output) }],
+            structuredContent: output,
+          };
+        } catch (error) {
+          const message = error instanceof WeComError
             ? error.message
             : "An unexpected error occurred.";
           return {

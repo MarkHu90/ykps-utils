@@ -6,15 +6,18 @@ import {
   createConfiguredEmailService,
   createConfiguredNotificationService,
   createConfiguredTranslationService,
+  createConfiguredWeComApprovalService,
 } from "./bootstrap.js";
 import { createYkpsMcpServer } from "./mcp/server.js";
 
 async function main(): Promise<void> {
   const emailService = createConfiguredEmailService();
+  const weComApprovalService = createConfiguredWeComApprovalService();
   const server = createYkpsMcpServer(
     createConfiguredTranslationService(),
     emailService,
     createConfiguredNotificationService(emailService),
+    weComApprovalService,
   );
   const transport = new StdioServerTransport();
 
