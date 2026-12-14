@@ -11,6 +11,10 @@ export const openApiDocument = {
       name: "PowerSchool",
       description: "PowerSchool SIS integrations.",
     },
+    {
+      name: "WeCom Approval",
+      description: "WeCom approval callbacks and PowerSchool pending-list writes.",
+    },
   ],
   servers: [{ url: "/" }],
   paths: {
@@ -208,6 +212,91 @@ export const openApiDocument = {
           "400": { description: "Invalid request." },
           "401": { description: "Missing or invalid service bearer token." },
           "502": { description: "PowerSchool rejected the request or returned an invalid response." },
+        },
+      },
+    },
+    "/v1/wecom/approval/callback": {
+      get: {
+        tags: ["WeCom Approval"],
+        operationId: "verifyWeComApprovalCallback",
+        summary: "Verify the WeCom callback URL",
+        description:
+          "Validates msg_signature and returns the decrypted echostr as plain text.",
+        parameters: [
+          { name: "msg_signature", in: "query", required: true, schema: { type: "string" } },
+          { name: "timestamp", in: "query", required: true, schema: { type: "string" } },
+          { name: "nonce", in: "query", required: true, schema: { type: "string" } },
+          { name: "echostr", in: "query", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          "200": {
+            description: "Decrypted challenge.",
+            content: { "text/plain": { schema: { type: "string" } } },
+          },
+          "400": { description: "Invalid callback query." },
+          "403": { description: "Invalid callback signature." },
+          "503": { description: "WeCom approval is not configured." },
+        },
+      },
+      post: {
+        tags: ["WeCom Approval"],
+        operationId: "receiveWeComApprovalCallback",
+        summary: "Receive a WeCom approval status callback",
+        description:
+          "Decrypts the XML event and writes the approval log and pending-list rows to PowerSchool.",
+        parameters: [
+          { name: "msg_signature", in: "query", required: true, schema: { type: "string" } },
+          { name: "timestamp", in: "query", required: true, schema: { type: "string" } },
+          { name: "nonce", in: "query", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          required: true,
+          content: { "text/xml": { schema: { type: "string" } } },
+        },
+        responses: {
+          "200": { description: "Callback accepted." },
+          "400": { description: "Invalid callback payload." },
+          "403": { description: "Invalid callback signature." },
+          "502": { description: "WeCom or PowerSchool provider failed." },
+          "503": { description: "WeCom approval is not configured." },
+        },
+      },
+    },
+    "/v1/wecom/approvals/sync": {
+      get: {
+        tags: ["WeCom Approval"],
+        operationId: "getSyncWeComApprovalUsage",
+        summary: "Get WeCom approval sync endpoint usage information",
+        responses: { "200": { description: "POST request usage information." } },
+      },
+      post: {
+        tags: ["WeCom Approval"],
+        operationId: "syncWeComApproval",
+        summary: "Sync a WeCom approval into PowerSchool",
+        description:
+          "Fetches the approval detail and writes the audit log and pending-list rows. Idempotent by sp_no.",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/SyncWeComApprovalRequest" },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Approval synced.",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/SyncWeComApprovalResponse" },
+              },
+            },
+          },
+          "400": { description: "Invalid request or approval template mismatch." },
+          "401": { description: "Missing or invalid bearer token." },
+          "502": { description: "WeCom or PowerSchool provider failed." },
+          "503": { description: "WeCom approval is not configured." },
         },
       },
     },
@@ -480,6 +569,36 @@ export const openApiDocument = {
           expiresIn: { type: "number", examples: [2592000] },
         },
         required: ["requestId", "accessToken", "tokenType", "expiresIn"],
+      },
+      SyncWeComApprovalRequest: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          spNo: { type: "string", minLength: 1, maxLength: 128 },
+        },
+        required: ["spNo"],
+      },
+      SyncWeComApprovalResponse: {
+        type: "object",
+        properties: {
+          requestId: { type: "string" },
+          spNo: { type: "string" },
+          templateId: { type: "string" },
+          status: { type: "integer" },
+          logAction: { type: "string", enum: ["inserted", "updated"] },
+          pendingAction: {
+            type: "string",
+            enum: ["inserted", "skipped", "not-approved"],
+          },
+        },
+        required: [
+          "requestId",
+          "spNo",
+          "templateId",
+          "status",
+          "logAction",
+          "pendingAction",
+        ],
       },
     },
   },

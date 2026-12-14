@@ -15,6 +15,21 @@ import {
   type ProviderTranslateRequest,
   type TranslationProvider,
 } from "../../src/translation/service.js";
+import {
+  WeComCallbackError,
+  decryptCallbackPayload,
+  verifyCallbackSignature,
+} from "../../src/wecom/callback-crypto.js";
+import type { WeComApprovalHandler } from "../../src/wecom/service.js";
+import {
+  TEST_CALLBACK_TOKEN,
+  TEST_CORP_ID,
+  TEST_ENCODING_AES_KEY,
+  approvalEventXml,
+  buildEncryptedCallbackXml,
+  encryptWeComMessage,
+  signWeComCallback,
+} from "../wecom/fixtures.js";
 
 describe("translation REST API", () => {
   let app: FastifyInstance;
@@ -102,6 +117,8 @@ describe("translation REST API", () => {
         previewEmail: "/v1/email/preview",
         sendNotification: "/v1/notifications/send",
         powerSchoolAccessToken: "/v1/powerschool/access-token",
+        weComApprovalCallback: "/v1/wecom/approval/callback",
+        weComApprovalSync: "/v1/wecom/approvals/sync",
         mcp: "/mcp",
         openapi: "/openapi.json",
         health: "/health",
@@ -384,6 +401,253 @@ describe("translation REST API", () => {
       });
     } finally {
       await client.close();
+    }
+  });
+
+  function createApprovalHandler(
+    onSync: (spNo: string) => void = () => undefined,
+  ): WeComApprovalHandler {
+    return {
+      verifyUrl: async (query) => {
+        if (!verifyCallbackSignature(
+          TEST_CALLBACK_TOKEN,
+          query.timestamp,
+          query.nonce,
+          query.echostr,
+          query.msg_signature,
+        )) {
+          throw new WeComCallbackError(
+            "Invalid callback signature.",
+            "INVALID_SIGNATURE",
+          );
+        }
+        return decryptCallbackPayload(
+          TEST_ENCODING_AES_KEY,
+          query.echostr,
+          TEST_CORP_ID,
+        );
+      },
+      handleCallback: async () => undefined,
+      syncApproval: async (spNo) => {
+        onSync(spNo);
+        return {
+          spNo,
+          templateId: "TPL-1",
+          status: 2,
+          logAction: "inserted",
+          pendingAction: "inserted",
+        };
+      },
+    };
+  }
+
+  it("verifies the WeCom callback URL", async () => {
+    const service = createApprovalHandler();
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: service,
+    });
+    try {
+      const echostr = encryptWeComMessage("challenge-123");
+      const timestamp = "1700000000";
+      const nonce = "nonce-1";
+      const signature = signWeComCallback(
+        TEST_CALLBACK_TOKEN,
+        timestamp,
+        nonce,
+        echostr,
+      );
+      const response = await approvalApp.inject({
+        method: "GET",
+        url: "/v1/wecom/approval/callback",
+        query: {
+          msg_signature: signature,
+          timestamp,
+          nonce,
+          echostr,
+        },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe("challenge-123");
+      expect(response.headers["content-type"]).toContain("text/plain");
+    } finally {
+      await approvalApp.close();
+    }
+  });
+
+  it("accepts a signed WeCom approval callback", async () => {
+    let handled = false;
+    const callback = buildEncryptedCallbackXml(approvalEventXml());
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: {
+        verifyUrl: async () => "",
+        handleCallback: async () => {
+          handled = true;
+        },
+        syncApproval: async (spNo) => ({
+          spNo,
+          templateId: "TPL-1",
+          status: 2,
+          logAction: "inserted",
+          pendingAction: "inserted",
+        }),
+      },
+    });
+    try {
+      const response = await approvalApp.inject({
+        method: "POST",
+        url: "/v1/wecom/approval/callback",
+        query: {
+          msg_signature: callback.signature,
+          timestamp: callback.timestamp,
+          nonce: callback.nonce,
+        },
+        headers: { "content-type": "text/xml" },
+        payload: callback.body,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toBe("");
+      expect(handled).toBe(true);
+    } finally {
+      await approvalApp.close();
+    }
+  });
+
+  it("syncs a WeCom approval through the authenticated endpoint", async () => {
+    let synced = "";
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: createApprovalHandler((spNo) => {
+        synced = spNo;
+      }),
+    });
+    try {
+      const response = await approvalApp.inject({
+        method: "POST",
+        url: "/v1/wecom/approvals/sync",
+        headers: { authorization: "Bearer client-key" },
+        payload: { spNo: "SP-1" },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        spNo: "SP-1",
+        logAction: "inserted",
+        pendingAction: "inserted",
+      });
+      expect(synced).toBe("SP-1");
+    } finally {
+      await approvalApp.close();
+    }
+  });
+
+  it("rejects unauthenticated WeCom sync requests", async () => {
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: createApprovalHandler(),
+    });
+    try {
+      const response = await approvalApp.inject({
+        method: "POST",
+        url: "/v1/wecom/approvals/sync",
+        payload: { spNo: "SP-1" },
+      });
+
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await approvalApp.close();
+    }
+  });
+
+  it("returns 503 when WeCom approval is not configured", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/wecom/approval/callback",
+      query: {
+        msg_signature: "signature",
+        timestamp: "1700000000",
+        nonce: "nonce-1",
+        echostr: "challenge",
+      },
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      error: { code: "PROVIDER_NOT_CONFIGURED" },
+    });
+  });
+
+  it("rejects an invalid WeCom callback signature", async () => {
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: {
+        verifyUrl: async () => {
+          throw new WeComCallbackError(
+            "Invalid callback signature.",
+            "INVALID_SIGNATURE",
+          );
+        },
+        handleCallback: async () => undefined,
+        syncApproval: async (spNo) => ({
+          spNo,
+          templateId: "TPL-1",
+          status: 2,
+          logAction: "inserted",
+          pendingAction: "inserted",
+        }),
+      },
+    });
+    try {
+      const response = await approvalApp.inject({
+        method: "GET",
+        url: "/v1/wecom/approval/callback",
+        query: {
+          msg_signature: "bad-signature",
+          timestamp: "1700000000",
+          nonce: "nonce-1",
+          echostr: "challenge",
+        },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: { code: "INVALID_SIGNATURE" },
+      });
+    } finally {
+      await approvalApp.close();
     }
   });
 });

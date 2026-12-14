@@ -33,6 +33,14 @@ import {
   PowerSchoolError,
   PowerSchoolService,
 } from "../powerschool/service.js";
+import { WeComCallbackError } from "../wecom/callback-crypto.js";
+import { WeComError } from "../wecom/client.js";
+import {
+  callbackEventQuerySchema,
+  callbackVerificationQuerySchema,
+  syncApprovalRequestSchema,
+} from "../wecom/contracts.js";
+import type { WeComApprovalHandler } from "../wecom/service.js";
 import { registerMcpHttpRoutes } from "../mcp/http.js";
 import { createBearerAuthenticator } from "./auth.js";
 import { openApiDocument } from "./openapi.js";
@@ -42,6 +50,7 @@ export interface HttpAppOptions {
   emailService?: EmailService;
   notificationService?: NotificationService;
   powerSchoolService?: PowerSchoolService;
+  weComApprovalService?: WeComApprovalHandler;
   apiKeys: readonly string[];
   host?: string;
   allowedHosts?: readonly string[];
@@ -84,6 +93,14 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
   const authenticate = createBearerAuthenticator(options.apiKeys);
   const emailService = options.emailService ?? new EmailService();
   const powerSchoolService = options.powerSchoolService ?? new PowerSchoolService();
+  const weComApprovalService = options.weComApprovalService;
+  app.addContentTypeParser(
+    ["text/xml", "application/xml"],
+    { parseAs: "string" },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
 
   // Swagger UI：以静态模式复用现有 OpenAPI 文档，UI 挂在 /docs，
   // 插件在 /docs/json 暴露同一份规范（/openapi.json 保持不变）。
@@ -107,6 +124,8 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
       previewEmail: "/v1/email/preview",
       sendNotification: "/v1/notifications/send",
       powerSchoolAccessToken: "/v1/powerschool/access-token",
+      weComApprovalCallback: "/v1/wecom/approval/callback",
+      weComApprovalSync: "/v1/wecom/approvals/sync",
       mcp: "/mcp",
       openapi: "/openapi.json",
       health: "/health",
@@ -308,6 +327,115 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
     },
   );
 
+  app.get("/v1/wecom/approvals/sync", async () => ({
+    name: "WeCom Approval Sync API",
+    operation: "syncWeComApproval",
+    method: "POST",
+    authentication: "Authorization: Bearer <SERVICE_API_KEY>",
+    contentType: "application/json",
+    requestBody: { spNo: "SP-1" },
+    documentation: "/openapi.json",
+  }));
+
+  app.get("/v1/wecom/approval/callback", async (request, reply) => {
+    const parsedQuery = callbackVerificationQuerySchema.safeParse(request.query);
+    if (!parsedQuery.success) {
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_REQUEST",
+          message: parsedQuery.error.issues
+            .map((issue) => `${issue.path.join(".") || "query"}: ${issue.message}`)
+            .join("; "),
+          requestId: request.id,
+        },
+      });
+    }
+    if (weComApprovalService === undefined) {
+      return reply.code(503).send({
+        error: {
+          code: "PROVIDER_NOT_CONFIGURED",
+          message: "WeCom approval is not configured.",
+          requestId: request.id,
+        },
+      });
+    }
+
+    const challenge = await weComApprovalService.verifyUrl(parsedQuery.data);
+    return reply.type("text/plain").send(challenge);
+  });
+
+  app.post("/v1/wecom/approval/callback", async (request, reply) => {
+    const parsedQuery = callbackEventQuerySchema.safeParse(request.query);
+    if (!parsedQuery.success) {
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_REQUEST",
+          message: parsedQuery.error.issues
+            .map((issue) => `${issue.path.join(".") || "query"}: ${issue.message}`)
+            .join("; "),
+          requestId: request.id,
+        },
+      });
+    }
+    if (weComApprovalService === undefined) {
+      return reply.code(503).send({
+        error: {
+          code: "PROVIDER_NOT_CONFIGURED",
+          message: "WeCom approval is not configured.",
+          requestId: request.id,
+        },
+      });
+    }
+    if (typeof request.body !== "string" || request.body.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_REQUEST",
+          message: "A WeCom XML callback body is required.",
+          requestId: request.id,
+        },
+      });
+    }
+
+    await weComApprovalService.handleCallback(
+      parsedQuery.data,
+      request.body,
+    );
+    return reply.type("text/plain").send("");
+  });
+
+  app.post(
+    "/v1/wecom/approvals/sync",
+    { preHandler: authenticate },
+    async (request, reply) => {
+      if (weComApprovalService === undefined) {
+        return reply.code(503).send({
+          error: {
+            code: "PROVIDER_NOT_CONFIGURED",
+            message: "WeCom approval is not configured.",
+            requestId: request.id,
+          },
+        });
+      }
+      const parsedRequest = syncApprovalRequestSchema.safeParse(request.body);
+      if (!parsedRequest.success) {
+        return reply.code(400).send({
+          error: {
+            code: "INVALID_REQUEST",
+            message: parsedRequest.error.issues
+              .map((issue) => `${issue.path.join(".") || "body"}: ${issue.message}`)
+              .join("; "),
+            requestId: request.id,
+          },
+        });
+      }
+
+      const result = await weComApprovalService.syncApproval(
+        parsedRequest.data.spNo,
+      );
+      return reply.code(200).send({ requestId: request.id, ...result });
+    },
+  );
+
   registerMcpHttpRoutes(
     app,
     options.translationService,
@@ -317,20 +445,34 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
   );
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof WeComCallbackError) {
+      return reply
+        .code(error.code === "INVALID_SIGNATURE" ? 403 : 400)
+        .send({
+          error: {
+            code: error.code,
+            message: error.message,
+            requestId: request.id,
+          },
+        });
+    }
+
     if (
       error instanceof TranslationError
       || error instanceof EmailError
       || error instanceof NotificationError
       || error instanceof PowerSchoolError
+      || error instanceof WeComError
     ) {
       const statusCode =
         error.code === "INVALID_REQUEST"
           ? 400
           : error.code === "NO_ROUTE"
             ? 422
-          : error.code === "PROVIDER_NOT_CONFIGURED"
-            ? 503
-            : 502;
+            : error.code === "PROVIDER_NOT_CONFIGURED"
+                || error.code === "CALLBACK_TIMEOUT"
+              ? 503
+              : 502;
 
       return reply.code(statusCode).send({
         error: { code: error.code, message: error.message, requestId: request.id },
