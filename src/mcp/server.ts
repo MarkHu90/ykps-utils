@@ -13,6 +13,7 @@ import {
 } from "../api/notification-contracts.js";
 import { toTranslateCommand, translateRequestSchema } from "../api/contracts.js";
 import { EmailError, type EmailService } from "../email/service.js";
+import { PowerSchoolError } from "../powerschool/service.js";
 import {
   NotificationError,
   type NotificationService,
@@ -274,9 +275,10 @@ export function createYkpsMcpServer(
             structuredContent: output,
           };
         } catch (error) {
-          const message = error instanceof WeComError
-            ? error.message
-            : "An unexpected error occurred.";
+          const message =
+            error instanceof WeComError || error instanceof PowerSchoolError
+              ? error.message
+              : "An unexpected error occurred.";
           return {
             isError: true,
             content: [{ type: "text", text: message }],

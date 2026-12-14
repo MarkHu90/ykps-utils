@@ -442,6 +442,7 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
     authenticate,
     emailService,
     options.notificationService,
+    weComApprovalService,
   );
 
   app.setErrorHandler((error, request, reply) => {
