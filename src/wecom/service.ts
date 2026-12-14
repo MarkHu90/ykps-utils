@@ -236,24 +236,19 @@ export class WeComApprovalService implements WeComApprovalHandler {
     return "inserted";
   }
 
-  private async withLock<T>(
+  private withLock<T>(
     key: string,
     operation: () => Promise<T>,
   ): Promise<T> {
-    const previous = this.inFlight.get(key);
-    if (previous !== undefined) {
-      await previous.catch(() => undefined);
-    }
-
-    const current = operation();
+    const previous = this.inFlight.get(key) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(operation);
     this.inFlight.set(key, current);
-    try {
-      return await current;
-    } finally {
+
+    return current.finally(() => {
       if (this.inFlight.get(key) === current) {
         this.inFlight.delete(key);
       }
-    }
+    });
   }
 }
 

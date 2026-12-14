@@ -257,6 +257,38 @@ describe("WeComApprovalService", () => {
     expect(schema.rows.get("u_pending")).toHaveLength(1);
   });
 
+  it("serializes three concurrent syncs when the first fails", async () => {
+    let calls = 0;
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { service, schema } = createService({
+      onDetail: async () => {
+        calls += 1;
+        if (calls === 1) {
+          await gate;
+          throw new Error("detail failed");
+        }
+      },
+    });
+
+    const first = service.syncApproval("SP-1");
+    const second = service.syncApproval("SP-1");
+    const third = service.syncApproval("SP-1");
+    release?.();
+
+    await expect(first).rejects.toThrow("detail failed");
+    const results = await Promise.all([second, third]);
+
+    expect(results.map((result) => result.logAction)).toEqual([
+      "inserted",
+      "updated",
+    ]);
+    expect(schema.rows.get("u_log")).toHaveLength(1);
+    expect(schema.rows.get("u_pending")).toHaveLength(1);
+  });
+
   it("verifies the callback URL and echoes the decrypted challenge", async () => {
     const { service } = createService();
     const echostr = encryptWeComMessage("challenge-123");
