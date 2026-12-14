@@ -175,6 +175,30 @@ describe("PowerSchoolSchemaClient", () => {
       }));
   });
 
+  it("accepts an empty 200 response when updating a row", async () => {
+    const fetch = providerFetch(async () => new Response(null, { status: 200 }));
+
+    await expect(schemaClient(fetch).updateRow("u_log", 11, { status: 2 }))
+      .resolves.toBeUndefined();
+  });
+
+  it("accepts an empty 200 response when creating a row", async () => {
+    const fetch = providerFetch(async () => new Response(null, { status: 200 }));
+
+    await expect(schemaClient(fetch).createRow("u_log", { sp_no: "SP-1" }))
+      .resolves.toEqual({});
+  });
+
+  it("accepts a non-JSON 200 response from a write", async () => {
+    const fetch = providerFetch(async () => new Response("ok", {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    }));
+
+    await expect(schemaClient(fetch).updateRow("u_log", 11, { status: 2 }))
+      .resolves.toBeUndefined();
+  });
+
   it("rejects a 2xx response without a record array", async () => {
     for (const body of [{}, { record: { id: 9 } }, { record: "nope" }]) {
       const fetch = providerFetch(async () => jsonResponse(body));

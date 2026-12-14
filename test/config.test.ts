@@ -228,6 +228,48 @@ describe("configuration", () => {
     })).toThrowError("43 characters");
   });
 
+  it("rejects a WeCom encoding AES key that does not decode to 32 bytes", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
+    temporaryDirectories.push(directory);
+    const mappingPath = join(directory, "wecom-approval.json");
+    writeFileSync(mappingPath, JSON.stringify({
+      templateId: "TPL-1",
+      tables: { log: "u_log", pending: "u_pending" },
+      logFields: { sp_no: { meta: "spNo" } },
+      pendingFields: { sp_no: { meta: "spNo" } },
+    }));
+
+    expect(() => loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+      WECOM_CALLBACK_TOKEN: "token",
+      WECOM_CALLBACK_ENCODING_AES_KEY: "!".repeat(43),
+      WECOM_APPROVAL_CONFIG_FILE: mappingPath,
+    })).toThrowError("32-byte");
+  });
+
+  it("rejects a WeCom API base URL containing credentials", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
+    temporaryDirectories.push(directory);
+    const mappingPath = join(directory, "wecom-approval.json");
+    writeFileSync(mappingPath, JSON.stringify({
+      templateId: "TPL-1",
+      tables: { log: "u_log", pending: "u_pending" },
+      logFields: { sp_no: { meta: "spNo" } },
+      pendingFields: { sp_no: { meta: "spNo" } },
+    }));
+
+    expect(() => loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+      WECOM_CALLBACK_TOKEN: "token",
+      WECOM_CALLBACK_ENCODING_AES_KEY:
+        Buffer.alloc(32, 7).toString("base64").slice(0, 43),
+      WECOM_API_BASE_URL: "https://user:pass@qyapi.weixin.qq.com",
+      WECOM_APPROVAL_CONFIG_FILE: mappingPath,
+    })).toThrowError("must not contain credentials");
+  });
+
   it("requires sp_no in both approval mappings", () => {
     const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
     temporaryDirectories.push(directory);

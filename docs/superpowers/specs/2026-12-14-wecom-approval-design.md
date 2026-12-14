@@ -68,7 +68,7 @@ src/powerschool/schema-client.ts
 ### `src/wecom/callback-crypto.ts`
 
 - `verifySignature(token, timestamp, nonce, encrypted, signature): boolean`
-  - 拼接待验签字符串 `token + timestamp + nonce + encrypted`，SHA1 后与 `msg_signature` 比较（十六进制小写）。
+  - 将 `token`、`timestamp`、`nonce`、`encrypted` 四个值按字典序排序后拼接，SHA1 后与 `msg_signature` 比较（十六进制小写）。
 - `decrypt(encodingAesKey, encrypted, expectedCorpId): string`
   - `key = Buffer.from(encodingAesKey + "=", "base64")`，`iv = key.subarray(0, 16)`。
   - AES-256-CBC 解密，PKCS#7 去填充。

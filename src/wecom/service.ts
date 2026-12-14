@@ -152,7 +152,18 @@ export class WeComApprovalService implements WeComApprovalHandler {
       );
     }
 
+    const detailSpNo = stringValue(detail.sp_no);
+    if (detailSpNo !== undefined && detailSpNo !== spNo) {
+      throw new WeComError(
+        "Approval detail does not match the requested approval number.",
+        "PROVIDER_ERROR",
+      );
+    }
+
     const meta = buildApprovalMeta(detail, callbackInfo);
+    // The idempotency column must always equal the requested sp_no, even when
+    // the detail response omits sp_no, so later sp_no==<spNo> queries match.
+    meta.spNo = spNo;
     const status = numberValue(meta.spStatus);
     if (status === undefined) {
       throw new WeComError(

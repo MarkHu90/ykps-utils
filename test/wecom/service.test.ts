@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { WeComApprovalDetail, WeComApprovalDetailClient } from "../../src/wecom/client.js";
+import {
+  WeComError,
+  type WeComApprovalDetail,
+  type WeComApprovalDetailClient,
+} from "../../src/wecom/client.js";
 import type { ApprovalMappingConfig } from "../../src/wecom/contracts.js";
 import {
   WeComApprovalService,
@@ -33,6 +37,23 @@ const mapping: ApprovalMappingConfig = {
     status: { value: "pending" },
   },
 };
+
+function detailWithoutSpNo(status: number): WeComApprovalDetail {
+  return {
+    sp_name: "Grade change",
+    sp_status: status,
+    template_id: "TPL-1",
+    apply_time: 1700000000,
+    applyer: { userid: "teacher1" },
+    apply_data: {
+      contents: [
+        { control: "Text", id: "student_id", value: { text: "12345" } },
+        { control: "Text", id: "new_grade", value: { text: "A" } },
+      ],
+    },
+    sp_record: [{ approve_time: 1700000100 }],
+  };
+}
 
 function detail(status: number): WeComApprovalDetail {
   return {
@@ -226,6 +247,34 @@ describe("WeComApprovalService", () => {
     });
     expect(schema.rows.get("u_log")).toHaveLength(1);
     expect(schema.rows.get("u_pending")).toHaveLength(1);
+  });
+
+  it("writes the requested sp_no when the detail omits it", async () => {
+    const { service, schema } = createService({
+      detail: detailWithoutSpNo(2),
+    });
+
+    const first = await service.syncApproval("SP-1");
+    const second = await service.syncApproval("SP-1");
+
+    expect(first.logAction).toBe("inserted");
+    expect(second.logAction).toBe("updated");
+    expect(schema.rows.get("u_log")).toHaveLength(1);
+    expect(schema.rows.get("u_log")![0]).toMatchObject({ sp_no: "SP-1" });
+    expect(schema.rows.get("u_pending")).toHaveLength(1);
+    expect(schema.rows.get("u_pending")![0]).toMatchObject({ sp_no: "SP-1" });
+  });
+
+  it("rejects a detail whose sp_no differs from the requested approval", async () => {
+    const { service, schema } = createService({
+      detail: { ...detail(2), sp_no: "SP-OTHER" },
+    });
+
+    await expect(service.syncApproval("SP-1"))
+      .rejects.toEqual(expect.objectContaining<Partial<WeComError>>({
+        code: "PROVIDER_ERROR",
+      }));
+    expect(schema.rows.size).toBe(0);
   });
 
   it("serializes concurrent syncs for the same sp_no", async () => {

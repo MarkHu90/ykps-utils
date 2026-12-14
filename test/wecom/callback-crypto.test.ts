@@ -13,6 +13,17 @@ import {
   signWeComCallback,
 } from "./fixtures.js";
 
+function captureError(operation: () => unknown): WeComCallbackError {
+  try {
+    operation();
+  } catch (error) {
+    expect(error).toBeInstanceOf(WeComCallbackError);
+    return error as WeComCallbackError;
+  }
+
+  throw new Error("Expected the operation to throw.");
+}
+
 describe("WeCom callback crypto", () => {
   it("verifies a valid signature and rejects tampering", () => {
     const encrypted = encryptWeComMessage("<xml>ok</xml>");
@@ -49,21 +60,32 @@ describe("WeCom callback crypto", () => {
     )).toBe("<xml>ok</xml>");
   });
 
+  it("rejects a tampered encrypted payload", () => {
+    const encrypted = encryptWeComMessage("<xml>ok</xml>");
+    const tampered = encrypted.slice(0, -4);
+
+    expect(captureError(() => decryptCallbackPayload(
+      TEST_ENCODING_AES_KEY,
+      tampered,
+      TEST_CORP_ID,
+    )).code).toBe("INVALID_PAYLOAD");
+  });
+
   it("rejects a mismatched CorpID", () => {
     const encrypted = encryptWeComMessage("<xml>ok</xml>", "other-corp");
 
-    expect(() => decryptCallbackPayload(
+    expect(captureError(() => decryptCallbackPayload(
       TEST_ENCODING_AES_KEY,
       encrypted,
       TEST_CORP_ID,
-    )).toThrowError(WeComCallbackError);
+    )).code).toBe("INVALID_CORP_ID");
   });
 
   it("rejects an invalid encoding AES key", () => {
-    expect(() => decryptCallbackPayload(
+    expect(captureError(() => decryptCallbackPayload(
       "too-short",
       encryptWeComMessage("<xml>ok</xml>"),
       TEST_CORP_ID,
-    )).toThrowError(WeComCallbackError);
+    )).code).toBe("INVALID_PAYLOAD");
   });
 });

@@ -52,7 +52,7 @@ export class PowerSchoolSchemaClient implements SchemaTableClient {
   ): Promise<Record<string, unknown>[]> {
     const path = `/ws/schema/table/${encodeURIComponent(table)}`
       + `?q=${encodeURIComponent(filter)}`;
-    const payload = await this.send(path, "GET");
+    const payload = await this.send(path, "GET", undefined, "strict");
 
     return normalizeRecordList(payload, table);
   }
@@ -86,6 +86,7 @@ export class PowerSchoolSchemaClient implements SchemaTableClient {
     path: string,
     method: "GET" | "POST" | "PUT",
     body?: Record<string, unknown>,
+    bodyParsing: "strict" | "lenient" = "lenient",
   ): Promise<unknown> {
     const token = await this.getAccessToken();
     const headers: Record<string, string> = {
@@ -119,6 +120,11 @@ export class PowerSchoolSchemaClient implements SchemaTableClient {
     }
     if (response.status === 204) {
       return undefined;
+    }
+    // Writes may succeed with an empty or non-JSON 2xx body; queries still
+    // require a JSON payload so a broken response cannot look like no rows.
+    if (bodyParsing === "lenient") {
+      return response.json().catch(() => undefined);
     }
 
     try {

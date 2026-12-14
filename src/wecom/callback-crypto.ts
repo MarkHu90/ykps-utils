@@ -3,7 +3,10 @@ import { createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 export class WeComCallbackError extends Error {
   constructor(
     message: string,
-    readonly code: "INVALID_SIGNATURE" | "INVALID_PAYLOAD",
+    readonly code:
+      | "INVALID_SIGNATURE"
+      | "INVALID_PAYLOAD"
+      | "INVALID_CORP_ID",
   ) {
     super(message);
     this.name = "WeComCallbackError";
@@ -109,7 +112,7 @@ export function decryptCallbackPayload(
   if (receiveId !== expectedCorpId) {
     throw new WeComCallbackError(
       "Callback CorpID does not match.",
-      "INVALID_PAYLOAD",
+      "INVALID_CORP_ID",
     );
   }
 

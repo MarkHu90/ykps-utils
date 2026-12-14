@@ -484,6 +484,7 @@ describe("translation REST API", () => {
 
   it("accepts a signed WeCom approval callback", async () => {
     let handled = false;
+    let forwardedBody: string | undefined;
     const callback = buildEncryptedCallbackXml(approvalEventXml());
     const approvalApp = createHttpApp({
       translationService: new TranslationService({
@@ -495,8 +496,9 @@ describe("translation REST API", () => {
       apiKeys: ["client-key"],
       weComApprovalService: {
         verifyUrl: async () => "",
-        handleCallback: async () => {
+        handleCallback: async (_query, body) => {
           handled = true;
+          forwardedBody = body;
         },
         syncApproval: async (spNo) => ({
           spNo,
@@ -523,6 +525,7 @@ describe("translation REST API", () => {
       expect(response.statusCode).toBe(200);
       expect(response.body).toBe("");
       expect(handled).toBe(true);
+      expect(forwardedBody).toBe(callback.body);
     } finally {
       await approvalApp.close();
     }
@@ -645,6 +648,53 @@ describe("translation REST API", () => {
       expect(response.statusCode).toBe(403);
       expect(response.json()).toMatchObject({
         error: { code: "INVALID_SIGNATURE" },
+      });
+    } finally {
+      await approvalApp.close();
+    }
+  });
+
+  it("maps a WeCom callback CorpID mismatch to 403", async () => {
+    const approvalApp = createHttpApp({
+      translationService: new TranslationService({
+        name: "test-provider",
+        detectLanguages: async (texts) => texts.map(() => "en"),
+        translate: async (request) =>
+          request.texts.map((text) => ({ text: `translated:${text}` })),
+      }),
+      apiKeys: ["client-key"],
+      weComApprovalService: {
+        verifyUrl: async () => {
+          throw new WeComCallbackError(
+            "Callback CorpID does not match.",
+            "INVALID_CORP_ID",
+          );
+        },
+        handleCallback: async () => undefined,
+        syncApproval: async (spNo) => ({
+          spNo,
+          templateId: "TPL-1",
+          status: 2,
+          logAction: "inserted",
+          pendingAction: "inserted",
+        }),
+      },
+    });
+    try {
+      const response = await approvalApp.inject({
+        method: "GET",
+        url: "/v1/wecom/approval/callback",
+        query: {
+          msg_signature: "signature",
+          timestamp: "1700000000",
+          nonce: "nonce-1",
+          echostr: "challenge",
+        },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        error: { code: "INVALID_CORP_ID" },
       });
     } finally {
       await approvalApp.close();

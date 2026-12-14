@@ -447,8 +447,12 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof WeComCallbackError) {
+      const statusCode =
+        error.code === "INVALID_SIGNATURE" || error.code === "INVALID_CORP_ID"
+          ? 403
+          : 400;
       return reply
-        .code(error.code === "INVALID_SIGNATURE" ? 403 : 400)
+        .code(statusCode)
         .send({
           error: {
             code: error.code,

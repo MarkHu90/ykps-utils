@@ -282,6 +282,11 @@ export function loadWeComApprovalConfig(
       "WECOM_CALLBACK_ENCODING_AES_KEY must be 43 characters.",
     );
   }
+  if (Buffer.from(`${callbackEncodingAesKey}=`, "base64").length !== 32) {
+    throw new ConfigurationError(
+      "WECOM_CALLBACK_ENCODING_AES_KEY must decode to a 32-byte key.",
+    );
+  }
 
   const mapping = loadWeComApprovalMapping(environment);
   if (mapping === undefined) {
@@ -449,6 +454,9 @@ function normalizeHttpsUrl(value: string, name: string): string {
 
   if (endpoint.protocol !== "https:") {
     throw new ConfigurationError(`${name} must use HTTPS.`);
+  }
+  if (endpoint.username !== "" || endpoint.password !== "") {
+    throw new ConfigurationError(`${name} must not contain credentials.`);
   }
 
   return endpoint.href.replace(/\/$/, "");

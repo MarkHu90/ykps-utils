@@ -20,7 +20,7 @@
 - `GET /openapi.json`：OpenAPI 3.1 文档
 - `GET /health`：进程健康检查
 
-HTTP 业务接口与 MCP HTTP 都要求 `Authorization: Bearer <API_KEY>`。健康检查、Swagger UI 和 OpenAPI 文档不需要认证。PowerSchool 接口在 Swagger UI 的 `PowerSchool` 分组中。
+HTTP 业务接口与 MCP HTTP 都要求 `Authorization: Bearer <API_KEY>`（企业微信审批回调与只读用法端点除外）。健康检查、Swagger UI 和 OpenAPI 文档不需要认证。PowerSchool 接口在 Swagger UI 的 `PowerSchool` 分组中。
 
 ## 快速开始
 

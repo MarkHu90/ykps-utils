@@ -11,7 +11,7 @@ function jsonResponse(body: unknown): Response {
 
 describe("WeComClient", () => {
   it("caches the access token across approval detail requests", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = input.toString();
       if (url.includes("/cgi-bin/gettoken")) {
         return jsonResponse({
@@ -20,9 +20,10 @@ describe("WeComClient", () => {
           expires_in: 7200,
         });
       }
+      const requested = JSON.parse(String(init?.body)) as { sp_no: string };
       return jsonResponse({
         errcode: 0,
-        info: { sp_no: "SP-1", sp_status: 2, template_id: "TPL-1" },
+        info: { sp_no: requested.sp_no, sp_status: 2, template_id: "TPL-1" },
       });
     });
     const client = new WeComClient({
@@ -36,7 +37,7 @@ describe("WeComClient", () => {
     const second = await client.getApprovalDetail("SP-2");
 
     expect(first).toMatchObject({ sp_no: "SP-1", sp_status: 2 });
-    expect(second).toMatchObject({ sp_no: "SP-1" });
+    expect(second).toMatchObject({ sp_no: "SP-2" });
     expect(fetch).toHaveBeenCalledTimes(3);
 
     const tokenUrl = fetch.mock.calls[0]![0].toString();
@@ -51,6 +52,15 @@ describe("WeComClient", () => {
     expect(detailCall[1]).toMatchObject({
       method: "POST",
       body: JSON.stringify({ sp_no: "SP-1" }),
+    });
+
+    const secondDetailCall = fetch.mock.calls[2]!;
+    expect(secondDetailCall[0].toString()).toContain(
+      "/cgi-bin/oa/getapprovaldetail?access_token=token-1",
+    );
+    expect(secondDetailCall[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ sp_no: "SP-2" }),
     });
   });
 
