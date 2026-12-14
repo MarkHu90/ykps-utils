@@ -11,6 +11,8 @@
 - `POST /v1/email/preview`：渲染邮件模板但不发送
 - `POST /v1/notifications/send`：根据事件类型路由统一通知
 - `POST /v1/powerschool/access-token`：使用 PowerSchool 插件客户端凭据获取 access token
+- `GET/POST /v1/wecom/approval/callback`：企业微信审批状态回调（签名校验，不走 Bearer）
+- `POST /v1/wecom/approvals/sync`：按审批单号手动补写 PowerSchool 日志表与 pending list
 - `POST /mcp`：MCP Streamable HTTP（MCP 2026-07-28）
 - stdio MCP：供 VS Code、GitHub Copilot 等本地客户端启动
 - `GET /`：YKPS Utils 服务信息和入口
@@ -39,6 +41,14 @@ SMTP_PASSWORD=<your-aliyun-smtp-password>
 EMAIL_TEMPLATES_FILE=./config/email-templates.json
 NOTIFICATION_CONFIG_FILE=./config/notification-config.json
 SERVICE_API_KEYS=<a-long-random-client-key>
+# WECOM_CORP_ID=<corp-id>
+# WECOM_CORP_SECRET=<approval-app-secret>
+# WECOM_CALLBACK_TOKEN=<callback-token>
+# WECOM_CALLBACK_ENCODING_AES_KEY=<43-character-key>
+# WECOM_APPROVAL_CONFIG_FILE=./config/wecom-approval.json
+# POWERSCHOOL_BASE_URL=<powerschool-base-url>
+# POWERSCHOOL_CLIENT_ID=<powerschool-client-id>
+# POWERSCHOOL_CLIENT_SECRET=<powerschool-client-secret>
 ```
 
 全局单服务 Translator 资源可以不设置 `AZURE_TRANSLATOR_REGION`。入站 API Key 可用以下命令生成：

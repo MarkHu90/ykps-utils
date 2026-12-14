@@ -1,0 +1,29 @@
+{
+  "templateId": "REPLACE_WITH_APPROVAL_TEMPLATE_ID",
+  "approvedStatus": 2,
+  "tables": {
+    "log": "u_ykps_approval_log",
+    "pending": "u_ykps_grade_pending"
+  },
+  "logFields": {
+    "sp_no": { "meta": "spNo" },
+    "template_id": { "meta": "templateId" },
+    "sp_name": { "meta": "spName" },
+    "status": { "meta": "spStatus" },
+    "applicant_userid": { "meta": "applyer.userid" },
+    "apply_time": { "meta": "applyTime" },
+    "finish_time": { "meta": "finishTime" },
+    "raw_payload": { "meta": "$raw" }
+  },
+  "pendingFields": {
+    "sp_no": { "meta": "spNo" },
+    "studentid": { "control": "REPLACE_WITH_STUDENT_CONTROL_ID" },
+    "sectionid": { "control": "REPLACE_WITH_SECTION_CONTROL_ID" },
+    "termid": { "control": "REPLACE_WITH_TERM_CONTROL_ID" },
+    "storecode": { "control": "REPLACE_WITH_STORE_CODE_CONTROL_ID" },
+    "new_grade": { "control": "REPLACE_WITH_GRADE_CONTROL_ID" },
+    "new_percent": { "control": "REPLACE_WITH_PERCENT_CONTROL_ID" },
+    "reason": { "control": "REPLACE_WITH_REASON_CONTROL_ID" },
+    "status": { "value": "pending" }
+  }
+}

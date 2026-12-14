@@ -503,3 +503,29 @@ curl -sS "$YKPS_UTILS_URL/openapi.json" -o openapi.json
 ```
 
 部署到反向代理或 API Gateway 后，应启用 HTTPS、请求速率限制和请求体大小限制。网关的请求体上限至少需要覆盖 Base64 编码后的附件 JSON；服务内邮件路由上限为 30 MiB。
+
+## 企业微信审批回调
+
+1. 复制 `config/wecom-approval.example.json` 为 `config/wecom-approval.json`，填写模板 ID、
+   两张 PowerSchool 自定义表名，以及 pending list 各列对应的审批控件 ID。
+2. 在企业微信管理后台的审批应用回调配置中填写：
+
+   ```text
+   URL: https://<your-host>/v1/wecom/approval/callback
+   Token: <WECOM_CALLBACK_TOKEN>
+   EncodingAESKey: <WECOM_CALLBACK_ENCODING_AES_KEY>
+   ```
+
+3. 回调只处理 `WECOM_APPROVAL_CONFIG_FILE` 中 `templateId` 对应的审批。审批通过
+   （`SpStatus=2`）时写日志表和 pending list；其他状态只更新日志表。
+4. 漏单或失败时，用以下请求补写：
+
+   ```bash
+   curl -X POST https://<your-host>/v1/wecom/approvals/sync \
+     -H 'Authorization: Bearer <client-api-key>' \
+     -H 'Content-Type: application/json' \
+     -d '{"spNo":"审批单号"}'
+   ```
+
+5. 本服务不修改 `storedgrades`。PowerSchool 侧机制按 pending list 的 `status='pending'`
+   消费并完成成绩更新。
