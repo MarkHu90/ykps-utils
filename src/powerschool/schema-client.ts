@@ -121,7 +121,14 @@ export class PowerSchoolSchemaClient implements SchemaTableClient {
       return undefined;
     }
 
-    return response.json().catch(() => undefined);
+    try {
+      return await response.json();
+    } catch {
+      throw new PowerSchoolError(
+        "PowerSchool returned an invalid schema response.",
+        "PROVIDER_ERROR",
+      );
+    }
   }
 
   private async getAccessToken(): Promise<string> {
@@ -189,7 +196,10 @@ function normalizeRecordList(
   table: string,
 ): Record<string, unknown>[] {
   if (!isRecord(payload) || !Array.isArray(payload.record)) {
-    return [];
+    throw new PowerSchoolError(
+      "PowerSchool returned an invalid schema response.",
+      "PROVIDER_ERROR",
+    );
   }
 
   return payload.record

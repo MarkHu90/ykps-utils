@@ -10,6 +10,30 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
+function providerFetch(
+  handler: (...args: Parameters<typeof globalThis.fetch>) => Promise<Response>,
+) {
+  return vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    if (input.toString().endsWith("/oauth/access_token/")) {
+      return jsonResponse({
+        access_token: "ps-token",
+        token_type: "Bearer",
+        expires_in: 2592000,
+      });
+    }
+    return handler(input, init);
+  });
+}
+
+function schemaClient(fetch: typeof globalThis.fetch): PowerSchoolSchemaClient {
+  return new PowerSchoolSchemaClient({
+    baseUrl: "https://school.example.com",
+    clientId: "client-id",
+    clientSecret: "client-secret",
+    fetch,
+  });
+}
+
 describe("PowerSchoolSchemaClient", () => {
   it("queries a table, squashes nested rows, and caches the token", async () => {
     let now = 1_000_000;
@@ -134,5 +158,39 @@ describe("PowerSchoolSchemaClient", () => {
       .rejects.toEqual(expect.objectContaining<Partial<PowerSchoolError>>({
         code: "PROVIDER_ERROR",
       }));
+  });
+
+  it("rejects a 2xx response whose body is not JSON", async () => {
+    const fetch = providerFetch(async () =>
+      new Response("<html>gateway error</html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      })
+    );
+
+    await expect(schemaClient(fetch).queryRows("u_log", "sp_no==SP-1"))
+      .rejects.toEqual(expect.objectContaining<Partial<PowerSchoolError>>({
+        code: "PROVIDER_ERROR",
+        message: "PowerSchool returned an invalid schema response.",
+      }));
+  });
+
+  it("rejects a 2xx response without a record array", async () => {
+    for (const body of [{}, { record: { id: 9 } }, { record: "nope" }]) {
+      const fetch = providerFetch(async () => jsonResponse(body));
+
+      await expect(schemaClient(fetch).queryRows("u_log", "sp_no==SP-1"))
+        .rejects.toEqual(expect.objectContaining<Partial<PowerSchoolError>>({
+          code: "PROVIDER_ERROR",
+          message: "PowerSchool returned an invalid schema response.",
+        }));
+    }
+  });
+
+  it("returns an empty list for a valid response with no records", async () => {
+    const fetch = providerFetch(async () => jsonResponse({ record: [] }));
+
+    await expect(schemaClient(fetch).queryRows("u_log", "sp_no==SP-1"))
+      .resolves.toEqual([]);
   });
 });
