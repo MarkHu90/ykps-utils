@@ -11,6 +11,8 @@ import {
   loadEmailTemplateDefinitions,
   loadHttpConfig,
   loadNotificationConfig,
+  loadPowerSchoolCredentials,
+  loadWeComApprovalConfig,
 } from "../src/config.js";
 
 describe("configuration", () => {
@@ -144,6 +146,107 @@ describe("configuration", () => {
 
     expect(() => loadNotificationConfig({ NOTIFICATION_CONFIG_FILE: filePath }))
       .toThrow("Unknown channel ID: missing");
+  });
+
+  it("loads WeCom approval and PowerSchool credentials from the environment", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
+    temporaryDirectories.push(directory);
+    const mappingPath = join(directory, "wecom-approval.json");
+    writeFileSync(mappingPath, JSON.stringify({
+      templateId: "TPL-1",
+      approvedStatus: 2,
+      tables: { log: "u_log", pending: "u_pending" },
+      logFields: {
+        sp_no: { meta: "spNo" },
+        status: { meta: "spStatus" },
+      },
+      pendingFields: {
+        sp_no: { meta: "spNo" },
+        studentid: { control: "student_id" },
+        status: { value: "pending" },
+      },
+    }));
+
+    expect(loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+      WECOM_CALLBACK_TOKEN: "token",
+      WECOM_CALLBACK_ENCODING_AES_KEY:
+        Buffer.alloc(32, 7).toString("base64").slice(0, 43),
+      WECOM_APPROVAL_CONFIG_FILE: mappingPath,
+    })).toMatchObject({
+      corpId: "corp",
+      corpSecret: "secret",
+      callbackToken: "token",
+      apiBaseUrl: "https://qyapi.weixin.qq.com",
+      mapping: {
+        templateId: "TPL-1",
+        tables: { log: "u_log", pending: "u_pending" },
+      },
+    });
+
+    expect(loadPowerSchoolCredentials({
+      POWERSCHOOL_BASE_URL: "https://school.example.com/admin/home.html",
+      POWERSCHOOL_CLIENT_ID: "client-id",
+      POWERSCHOOL_CLIENT_SECRET: "client-secret",
+    })).toEqual({
+      baseUrl: "https://school.example.com",
+      clientId: "client-id",
+      clientSecret: "client-secret",
+    });
+  });
+
+  it("returns undefined when WeCom or PowerSchool settings are absent", () => {
+    expect(loadWeComApprovalConfig({})).toBeUndefined();
+    expect(loadPowerSchoolCredentials({})).toBeUndefined();
+  });
+
+  it("rejects partial WeCom settings", () => {
+    expect(() => loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+    })).toThrowError("must be provided together");
+  });
+
+  it("rejects an invalid WeCom encoding AES key", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
+    temporaryDirectories.push(directory);
+    const mappingPath = join(directory, "wecom-approval.json");
+    writeFileSync(mappingPath, JSON.stringify({
+      templateId: "TPL-1",
+      tables: { log: "u_log", pending: "u_pending" },
+      logFields: { sp_no: { meta: "spNo" } },
+      pendingFields: { sp_no: { meta: "spNo" } },
+    }));
+
+    expect(() => loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+      WECOM_CALLBACK_TOKEN: "token",
+      WECOM_CALLBACK_ENCODING_AES_KEY: "short",
+      WECOM_APPROVAL_CONFIG_FILE: mappingPath,
+    })).toThrowError("43 characters");
+  });
+
+  it("requires sp_no in both approval mappings", () => {
+    const directory = mkdtempSync(join(tmpdir(), "ykps-wecom-"));
+    temporaryDirectories.push(directory);
+    const mappingPath = join(directory, "wecom-approval.json");
+    writeFileSync(mappingPath, JSON.stringify({
+      templateId: "TPL-1",
+      tables: { log: "u_log", pending: "u_pending" },
+      logFields: { status: { meta: "spStatus" } },
+      pendingFields: { sp_no: { meta: "spNo" } },
+    }));
+
+    expect(() => loadWeComApprovalConfig({
+      WECOM_CORP_ID: "corp",
+      WECOM_CORP_SECRET: "secret",
+      WECOM_CALLBACK_TOKEN: "token",
+      WECOM_CALLBACK_ENCODING_AES_KEY:
+        Buffer.alloc(32, 7).toString("base64").slice(0, 43),
+      WECOM_APPROVAL_CONFIG_FILE: mappingPath,
+    })).toThrowError("sp_no");
   });
 
   it.each([

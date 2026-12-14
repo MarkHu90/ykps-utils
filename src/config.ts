@@ -10,6 +10,10 @@ import {
 } from "./notification/service.js";
 import type { AzureTranslatorProviderOptions } from "./providers/azure-translator.js";
 import type { AliyunSmtpProviderOptions } from "./providers/aliyun-smtp.js";
+import {
+  approvalMappingConfigSchema,
+  type ApprovalMappingConfig,
+} from "./wecom/contracts.js";
 
 const DEFAULT_AZURE_TRANSLATOR_ENDPOINT =
   "https://api.cognitive.microsofttranslator.com";
@@ -22,6 +26,21 @@ export interface HttpConfig {
   apiKeys: readonly string[];
   allowedHosts: readonly string[];
   allowedOrigins?: readonly string[];
+}
+
+export interface WeComApprovalConfig {
+  corpId: string;
+  corpSecret: string;
+  callbackToken: string;
+  callbackEncodingAesKey: string;
+  apiBaseUrl: string;
+  mapping: ApprovalMappingConfig;
+}
+
+export interface PowerSchoolCredentials {
+  baseUrl: string;
+  clientId: string;
+  clientSecret: string;
 }
 
 export interface NotificationChannelConfig {
@@ -207,6 +226,121 @@ export function loadAzureTranslatorOptions(
   };
 }
 
+export function loadPowerSchoolCredentials(
+  environment: NodeJS.ProcessEnv = process.env,
+): PowerSchoolCredentials | undefined {
+  const baseUrl = optionalValue(environment.POWERSCHOOL_BASE_URL);
+  const clientId = optionalValue(environment.POWERSCHOOL_CLIENT_ID);
+  const clientSecret = optionalValue(environment.POWERSCHOOL_CLIENT_SECRET);
+
+  if (baseUrl === undefined && clientId === undefined && clientSecret === undefined) {
+    return undefined;
+  }
+  if (baseUrl === undefined || clientId === undefined || clientSecret === undefined) {
+    throw new ConfigurationError(
+      "POWERSCHOOL_BASE_URL, POWERSCHOOL_CLIENT_ID and POWERSCHOOL_CLIENT_SECRET must be provided together.",
+    );
+  }
+
+  return {
+    baseUrl: normalizeHttpBaseUrl(baseUrl, "POWERSCHOOL_BASE_URL"),
+    clientId,
+    clientSecret,
+  };
+}
+
+export function loadWeComApprovalConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+): WeComApprovalConfig | undefined {
+  const corpId = optionalValue(environment.WECOM_CORP_ID);
+  const corpSecret = optionalValue(environment.WECOM_CORP_SECRET);
+  const callbackToken = optionalValue(environment.WECOM_CALLBACK_TOKEN);
+  const callbackEncodingAesKey = optionalValue(
+    environment.WECOM_CALLBACK_ENCODING_AES_KEY,
+  );
+
+  if (
+    corpId === undefined
+    && corpSecret === undefined
+    && callbackToken === undefined
+    && callbackEncodingAesKey === undefined
+  ) {
+    return undefined;
+  }
+  if (
+    corpId === undefined
+    || corpSecret === undefined
+    || callbackToken === undefined
+    || callbackEncodingAesKey === undefined
+  ) {
+    throw new ConfigurationError(
+      "WECOM_CORP_ID, WECOM_CORP_SECRET, WECOM_CALLBACK_TOKEN and WECOM_CALLBACK_ENCODING_AES_KEY must be provided together.",
+    );
+  }
+  if (callbackEncodingAesKey.length !== 43) {
+    throw new ConfigurationError(
+      "WECOM_CALLBACK_ENCODING_AES_KEY must be 43 characters.",
+    );
+  }
+
+  const mapping = loadWeComApprovalMapping(environment);
+  if (mapping === undefined) {
+    throw new ConfigurationError(
+      "WECOM_APPROVAL_CONFIG_FILE is required when WeCom approval is enabled.",
+    );
+  }
+
+  return {
+    corpId,
+    corpSecret,
+    callbackToken,
+    callbackEncodingAesKey,
+    apiBaseUrl: normalizeHttpsUrl(
+      environment.WECOM_API_BASE_URL ?? "https://qyapi.weixin.qq.com",
+      "WECOM_API_BASE_URL",
+    ),
+    mapping,
+  };
+}
+
+export function loadWeComApprovalMapping(
+  environment: NodeJS.ProcessEnv = process.env,
+): ApprovalMappingConfig | undefined {
+  const filePath = optionalValue(environment.WECOM_APPROVAL_CONFIG_FILE);
+  if (filePath === undefined) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+    const result = approvalMappingConfigSchema.safeParse(parsed);
+    if (!result.success) {
+      throw new ConfigurationError(
+        `WECOM_APPROVAL_CONFIG_FILE is invalid: ${result.error.issues
+          .map((issue) => `${issue.path.join(".") || "file"}: ${issue.message}`)
+          .join("; ")}`,
+      );
+    }
+    if (
+      !("sp_no" in result.data.logFields)
+      || !("sp_no" in result.data.pendingFields)
+    ) {
+      throw new ConfigurationError(
+        "WECOM_APPROVAL_CONFIG_FILE must map the sp_no column in logFields and pendingFields.",
+      );
+    }
+
+    return result.data;
+  } catch (error) {
+    if (error instanceof ConfigurationError) {
+      throw error;
+    }
+    throw new ConfigurationError(
+      `Could not load WECOM_APPROVAL_CONFIG_FILE: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
+}
+
 export function loadHttpConfig(
   environment: NodeJS.ProcessEnv = process.env,
 ): HttpConfig {
@@ -303,19 +437,44 @@ function parseBoolean(
   throw new ConfigurationError(`${name} must be true or false.`);
 }
 
-function normalizeHttpsEndpoint(value: string): string {
+function normalizeHttpsUrl(value: string, name: string): string {
   let endpoint: URL;
   try {
     endpoint = new URL(value.trim());
   } catch (error) {
     throw new ConfigurationError(
-      `AZURE_TRANSLATOR_ENDPOINT must be a valid URL: ${error instanceof Error ? error.message : "invalid URL"}`,
+      `${name} must be a valid URL: ${error instanceof Error ? error.message : "invalid URL"}`,
     );
   }
 
   if (endpoint.protocol !== "https:") {
-    throw new ConfigurationError("AZURE_TRANSLATOR_ENDPOINT must use HTTPS.");
+    throw new ConfigurationError(`${name} must use HTTPS.`);
   }
 
   return endpoint.href.replace(/\/$/, "");
+}
+
+function normalizeHttpsEndpoint(value: string): string {
+  return normalizeHttpsUrl(value, "AZURE_TRANSLATOR_ENDPOINT");
+}
+
+function normalizeHttpBaseUrl(value: string, name: string): string {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(value.trim());
+  } catch {
+    throw new ConfigurationError(
+      `${name} must be a valid HTTP or HTTPS URL.`,
+    );
+  }
+  if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
+    throw new ConfigurationError(
+      `${name} must be a valid HTTP or HTTPS URL.`,
+    );
+  }
+  if (endpoint.username !== "" || endpoint.password !== "") {
+    throw new ConfigurationError(`${name} must not contain credentials.`);
+  }
+
+  return endpoint.origin;
 }
