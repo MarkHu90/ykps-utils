@@ -1,0 +1,70 @@
+import Fastify from "fastify";
+import { describe, expect, it, vi } from "vitest";
+import { registerAssignments } from "../../src/http/assignments.js";
+
+const origin = "https://sis.example.org";
+const key = "a".repeat(36);
+const rows = ["1", "2"].map(id => ({ id, staff: "7", category: "647" }));
+const fields = { name: "Exam", description: "", points: 25, weight: 4, due: "2026-10-10", publish: true, counted: true };
+const shared = { school: "20", year: "36", mode: "shared", fields, rows };
+const deletion = { school: "20", year: "36", mode: "delete", parent: "33", confirm: "DELETE 33",
+  rows: [{ id: "91", section: "1", staff: "7", name: fields.name, due: fields.due }] };
+
+function setup() {
+  const app = Fastify();
+  const call = vi.fn<typeof fetch>();
+  registerAssignments(app, {
+    origin, proxyKey: key, users: { tester: ["20:36"] },
+    scopes: { "20:36": { modes: ["individual", "shared", "delete"], categories: { "123": ["647"] } } },
+    credentials: { baseUrl: origin, clientId: "test", clientSecret: "test" },
+  }, call);
+  const post = (payload: object, headers = {}) => app.inject({ method: "POST",
+    url: "/v1/powerschool/assignments/apply", payload, headers: {
+      origin, authorization: `Bearer ${key}`, "x-mam-user": "tester", ...headers,
+    } });
+  call.mockResolvedValueOnce(Response.json({ access_token: "test", token_type: "Bearer", expires_in: 3600 }));
+  return { post, call };
+}
+
+const records = rows.map(row => ({ sectionid: row.id, staffid: "7", ownerid: "123", linkid: "91", title: fields.name, due: fields.due }));
+
+describe("assignment gateway", () => {
+  it("denies untrusted callers, other schools and detach before OAuth", async () => {
+    const { post, call } = setup();
+    expect((await post(shared, { authorization: "Bearer other" })).statusCode).toBe(401);
+    expect((await post(shared, { origin: "https://other.example.org" })).statusCode).toBe(403);
+    expect((await post({ ...shared, school: "21" })).statusCode).toBe(403);
+    expect((await post({ ...shared, mode: "detach" })).statusCode).toBe(400);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it.each(["individual", "shared"])("creates one %s group after checking the scope", async mode => {
+    const { post, call } = setup();
+    const size = mode === "shared" ? 2 : 1;
+    call.mockResolvedValueOnce(Response.json({ record: records.slice(0, size) }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+    expect((await post({ ...shared, mode, rows: rows.slice(0, size) })).json().message).toBe("Created");
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(call.mock.calls[2]?.[0]).toBe(`${origin}/ws/xte/section/assignment/?users_dcid=123`);
+    expect(JSON.parse(String(call.mock.calls[2]?.[1]?.body))._assignmentsections).toHaveLength(size);
+  });
+
+  it("refuses incomplete preflight or changed links", async () => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ record: [] }))
+      .mockResolvedValueOnce(Response.json({ record: records.slice(0, 1) }))
+      .mockResolvedValueOnce(Response.json({ _assignmentsections: [] }));
+    expect((await post(deletion)).statusCode).toBe(409);
+    expect((await post(deletion)).statusCode).toBe(409);
+    expect(call).toHaveBeenCalledTimes(4);
+  });
+
+  it("deletes only matching links without forcing", async () => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ record: records.slice(0, 1) }))
+      .mockResolvedValueOnce(Response.json({ _assignmentsections: [{ assignmentsectionid: 91, sectionsdcid: 1 }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect((await post(deletion)).json().message).toBe("Deleted");
+    expect(call).toHaveBeenLastCalledWith(`${origin}/ws/xte/section/assignment/33?users_dcid=123&force=false`, expect.objectContaining({ method: "DELETE" }));
+  });
+});

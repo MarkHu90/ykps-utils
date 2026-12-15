@@ -7,3 +7,4 @@ coverage/
 111.html
 .codegraph/
 config/wecom-approval.json
+config/mass-assignment.json

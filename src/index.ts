@@ -8,13 +8,16 @@ import {
 } from "./bootstrap.js";
 import { loadHttpConfig } from "./config.js";
 import { createHttpApp } from "./http/app.js";
+import { loadAssignments } from "./powerschool/assignments.js";
 
 async function main(): Promise<void> {
   const config = loadHttpConfig();
+  const assignments = loadAssignments();
   const emailService = createConfiguredEmailService();
   const notificationService = createConfiguredNotificationService(emailService);
   const weComApprovalService = createConfiguredWeComApprovalService();
   const app = createHttpApp({
+    ...(assignments ? { assignments } : {}),
     translationService: createConfiguredTranslationService(),
     emailService,
     ...(notificationService === undefined ? {} : { notificationService }),

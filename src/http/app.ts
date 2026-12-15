@@ -43,9 +43,12 @@ import {
 import type { WeComApprovalHandler } from "../wecom/service.js";
 import { registerMcpHttpRoutes } from "../mcp/http.js";
 import { createBearerAuthenticator } from "./auth.js";
+import { assignmentPath, registerAssignments } from "./assignments.js";
+import type { AssignmentSettings } from "../powerschool/assignments.js";
 import { openApiDocument } from "./openapi.js";
 
 export interface HttpAppOptions {
+  assignments?: AssignmentSettings;
   translationService: TranslationService;
   emailService?: EmailService;
   notificationService?: NotificationService;
@@ -91,6 +94,7 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
     });
   }
   const authenticate = createBearerAuthenticator(options.apiKeys);
+  if (options.assignments) registerAssignments(app, options.assignments);
   const emailService = options.emailService ?? new EmailService();
   const powerSchoolService = options.powerSchoolService ?? new PowerSchoolService();
   const weComApprovalService = options.weComApprovalService;
@@ -124,6 +128,7 @@ export function createHttpApp(options: HttpAppOptions): FastifyInstance {
       previewEmail: "/v1/email/preview",
       sendNotification: "/v1/notifications/send",
       powerSchoolAccessToken: "/v1/powerschool/access-token",
+      ...(options.assignments ? { assignments: assignmentPath } : {}),
       weComApprovalCallback: "/v1/wecom/approval/callback",
       weComApprovalSync: "/v1/wecom/approvals/sync",
       mcp: "/mcp",

@@ -18,6 +18,28 @@ export const openApiDocument = {
   ],
   servers: [{ url: "/" }],
   paths: {
+    "/v1/powerschool/assignments/apply": {
+      post: {
+        tags: ["PowerSchool"], operationId: "applyAssignmentGroup",
+        summary: "Apply one assignment group via the authorized school proxy",
+        security: [{ assignmentProxy: [] }],
+        parameters: ["Origin", "X-MAM-User"].map(name => ({ name, in: "header", required: true, schema: { type: "string" } })),
+        requestBody: { required: true, content: { "application/json": { schema: {
+          type: "object", required: ["school", "year", "mode", "rows"],
+          properties: {
+            school: { type: "string" }, year: { type: "string" },
+            mode: { type: "string", enum: ["individual", "shared", "delete"] },
+            rows: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+            fields: { type: "object" }, parent: { type: "string" }, confirm: { type: "string" },
+          },
+        } } } },
+        responses: {
+          200: { description: "Created or deleted" }, 400: { description: "Invalid request" },
+          401: { description: "Invalid proxy key" }, 403: { description: "Not authorized" },
+          409: { description: "Refresh preview" }, 502: { description: "Verify outcome in SIS" },
+        },
+      },
+    },
     "/": {
       get: {
         operationId: "getServiceInfo",
@@ -303,6 +325,7 @@ export const openApiDocument = {
   },
   components: {
     securitySchemes: {
+      assignmentProxy: { type: "http", scheme: "bearer", description: "Dedicated assignment proxy only" },
       bearerAuth: { type: "http", scheme: "bearer" },
     },
     schemas: {

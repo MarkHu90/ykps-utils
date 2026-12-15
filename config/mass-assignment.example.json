@@ -1,0 +1,6 @@
+{
+  "origin": "https://sis.example.org",
+  "sis": "https://sis.example.org",
+  "users": {"admin@example.org": ["20:36"]},
+  "scopes": {"20:36": {"modes": [], "categories": {"12345": ["647"]}}}
+}
