@@ -73,7 +73,25 @@ describe("assignment gateway", () => {
     expect((await post({ ...shared, mode, rows: rows.slice(0, size) })).json().message).toBe("Created");
     expect(call).toHaveBeenCalledTimes(3);
     expect(call.mock.calls[2]?.[0]).toBe(`${origin}/ws/xte/section/assignment/?users_dcid=123`);
-    expect(JSON.parse(String(call.mock.calls[2]?.[1]?.body))._assignmentsections).toHaveLength(size);
+    const sections = JSON.parse(String(call.mock.calls[2]?.[1]?.body))._assignmentsections;
+    expect(sections).toHaveLength(size);
+    for (const section of sections) {
+      expect(section._assignmentcategoryassociations).toEqual([{ teachercategoryid: "647", isprimary: true }]);
+    }
+  });
+
+  it.each([shared, deletion])("stops $mode on a metadata-only PowerQuery result", async job => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ "@extensions": "" }));
+    expect((await post(job)).statusCode).toBe(409);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{}, { "@extensions": "", record: null }])("rejects malformed PowerQuery results: %j", async payload => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json(payload));
+    expect((await post(deletion)).statusCode).toBe(502);
+    expect(call).toHaveBeenCalledTimes(2);
   });
 
   it("refuses incomplete preflight or changed links", async () => {
