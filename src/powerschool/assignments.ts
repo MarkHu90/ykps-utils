@@ -75,8 +75,17 @@ export class AssignmentService {
     const response = await this.request(`/ws/schema/query/org.school.mam.guard.${query}?pagesize=101`, "POST", 200,
       { school: Number(job.school), year: Number(job.year), ...args });
     const payload = z.object({ record: z.array(z.record(z.string(), z.unknown())) }).parse(await response.json());
-    const records = payload.record.map(item => Object.fromEntries(Object.entries(item).map(([key, value]) =>
-      [key.toLowerCase().split(".").pop()!, String(value)])));
+    const aliases = new Set(["sectionid", "staffid", "ownerid", "linkid", "title", "due"]);
+    const records = payload.record.map(item => {
+      const record: Record<string, string> = {};
+      for (const [key, value] of Object.entries(item)) {
+        const alias = key.toLowerCase().split(".").pop()!;
+        if (!aliases.has(alias)) continue;
+        if (Object.hasOwn(record, alias)) throw new AssignmentConflict("Ambiguous PowerQuery column");
+        record[alias] = String(value);
+      }
+      return record;
+    });
     if (records.length !== ids.length) throw new AssignmentConflict("Scope, dates, duplicates, links or scores changed");
     const teacher = id.parse(records[0]?.ownerid);
     for (const [index, row] of job.rows.entries()) {

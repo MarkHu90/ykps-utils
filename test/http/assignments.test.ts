@@ -29,6 +29,33 @@ function setup() {
 const records = rows.map(row => ({ sectionid: row.id, staffid: "7", ownerid: "123", linkid: "91", title: fields.name, due: fields.due }));
 
 describe("assignment gateway", () => {
+  it("accepts additive PowerQuery and XTE metadata without forwarding it", async () => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ pagination: {}, record: [{ ...records[0], future: { id: 5 } }] }))
+      .mockResolvedValueOnce(Response.json({ extra: true, _assignmentsections: [
+        { assignmentsectionid: 91, sectionsdcid: "1", _assignmentStudentAssociations: [{ future: true }] },
+      ] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect((await post(deletion)).json().message).toBe("Deleted");
+    expect(call.mock.calls[3]?.[1]?.body).toBeUndefined();
+  });
+
+  it("does not let an additional qualified field override a changed teacher", async () => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ record: records.map(row => ({ ...row, staffid: "8", "other.staffid": "7" })) }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+    expect((await post(shared)).statusCode).toBe(409);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{}, { _assignmentsections: [{ sectionsdcid: 1 }] }])("stops on missing XTE evidence: %j", async payload => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(Response.json({ record: records.slice(0, 1) }))
+      .mockResolvedValueOnce(Response.json(payload));
+    expect((await post(deletion)).statusCode).toBeGreaterThanOrEqual(400);
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
   it("denies untrusted callers, other schools and detach before OAuth", async () => {
     const { post, call } = setup();
     expect((await post(shared, { authorization: "Bearer other" })).statusCode).toBe(401);
