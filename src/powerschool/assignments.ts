@@ -6,6 +6,7 @@ const id = z.string().regex(/^[1-9]\d{0,14}$/);
 const origin = z.url().refine(value => value.startsWith("https://") && new URL(value).origin === value);
 const scope = { school: id.refine(value => value !== "999999"), year: id };
 const amount = z.number().positive().max(1_000_000);
+const MAX_TOTAL_POINT_VALUE = 9999;
 const guardResult = z.union([
   z.object({ record: z.array(z.record(z.string(), z.unknown())) }),
   z.strictObject({ "@extensions": z.string() }).transform(() => ({ record: [] })),
@@ -184,6 +185,9 @@ export class AssignmentService {
   async apply(job: Job, policy: Policy) {
     const ids = job.rows.map(row => Number("section" in row ? row.section : row.id));
     if (new Set(ids).size !== ids.length) throw new AssignmentConflict("Duplicate sections");
+    if (job.mode !== "delete" && job.fields.points * job.fields.weight > MAX_TOTAL_POINT_VALUE) {
+      throw new AssignmentConflict("Total point value must be 9999 or less");
+    }
     const query = job.mode === "delete" ? "deletable" : "eligible";
     const args = job.mode === "delete" ? { parent: Number(job.parent), expected: ids.length }
       : { sections: ids, title: job.fields.name, due: job.fields.due };

@@ -104,6 +104,14 @@ describe("assignment gateway", () => {
     expect(call).toHaveBeenCalledTimes(4);
   });
 
+  it("rejects total point values above 9999 before calling SIS", async () => {
+    const { post, call } = setup();
+    const response = await post({ ...shared, fields: { ...fields, points: 100, weight: 100 } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().message).toContain("9999");
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("reports the failing SIS status on an upstream error", async () => {
     const { post, call } = setup();
     call.mockResolvedValueOnce(new Response(null, { status: 403 }));
