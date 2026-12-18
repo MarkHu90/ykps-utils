@@ -20,7 +20,7 @@
 {"school":"20","year":"36","assignmentSectionId":"91","scores":[{"studentDcid":"101","points":3},{"studentDcid":"102","points":8.5}]}
 ```
 
-单次提交 1–25 人。接受 0 至 `maxPoints` 之间的数字分；不接受字母等级或额外加分。提交时重新核对完整名单和分值，拒绝重复学生、名单外学生和超上限的分值，未提交的学生不打分。已有评分行（含仅状态记录）会跳过。服务器使用教师 `users_dcid` 调用官方 `PUT /ws/xte/score/assignment`，不传既有评分主键，不触发标准分推送。
+单次提交 1–25 人。接受 0 至 `maxPoints` 之间的数字分；不接受字母等级或额外加分。提交时重新核对完整名单和分值，拒绝重复学生、名单外学生和超上限的分值，未提交的学生不打分。已有评分行（含仅状态记录）会跳过。服务器使用教师 `users_dcid` 调用官方 `PUT /ws/xte/score`（`assignment_scores` 数组，`actualscorekind` 使用小写）逐条写入新成绩，不传既有评分主键，不触发标准分推送。
 
 响应包含 `requestId`、`complete`、`results: [{studentDcid, status, upstreamStatus?}]`。逐人结果可为 `written`、`skipped`、`failed`、`unconfirmed`、`not_attempted`。部分成功仍返回结果清单；检查 `complete`，不要仅检查 HTTP `200`。第一个上游失败后停止，已成功的记录不会回滚。单批限时约 60 秒；超时或断线先在 SIS 对账，不自动重试。打分 API 不会随作业创建自动运行，也不改变已有发布或总评设置。
 
