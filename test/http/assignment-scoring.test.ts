@@ -51,9 +51,9 @@ describe("assignment scoring gateway", () => {
     fetch.mockResolvedValueOnce(roster()).mockResolvedValueOnce(new Response(null)).mockResolvedValueOnce(new Response(null));
     expect((await post("apply", { ...scope, scores })).json()).toMatchObject({ complete: true, results: scores.map(({ studentDcid }) => ({ studentDcid, status: "written" })) });
     expect(fetch.mock.calls.slice(2).map(([url, init]) => ({ url, method: init?.method, body: JSON.parse(String(init?.body)) }))).toEqual(
-      scores.map(({ studentDcid, points }) => ({ url: `${origin}/ws/xte/score/assignment?users_dcid=123&status=A&push_assignment_scores=false`,
-        method: "PUT", body: { yearid: 36, studentsdcid: Number(studentDcid), _assignmentsection: { assignmentsectionid: 91 },
-          actualscoreentered: String(points), ActualScoreKind: "REAL_SCORE" },
+      scores.map(({ studentDcid, points }) => ({ url: `${origin}/ws/xte/score?users_dcid=123`,
+        method: "PUT", body: { assignment_scores: [{ yearid: 36, studentsdcid: Number(studentDcid),
+          _assignmentsection: { assignmentsectionid: 91 }, actualscoreentered: String(points), actualscorekind: "REAL_SCORE" }] },
       })),
     );
   });

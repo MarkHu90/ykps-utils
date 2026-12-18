@@ -165,10 +165,12 @@ export class AssignmentService {
       }
       else {
         try {
-          await this.request(`/ws/xte/score/assignment?users_dcid=${owner}&status=A&push_assignment_scores=false`, "PUT", 200, {
-            yearid: Number(batch.year), studentsdcid: Number(studentDcid),
-            _assignmentsection: { assignmentsectionid: Number(batch.assignmentSectionId) },
-            actualscoreentered: String(points), ActualScoreKind: "REAL_SCORE",
+          await this.request(`/ws/xte/score?users_dcid=${owner}`, "PUT", 200, {
+            assignment_scores: [{
+              yearid: Number(batch.year), studentsdcid: Number(studentDcid),
+              _assignmentsection: { assignmentsectionid: Number(batch.assignmentSectionId) },
+              actualscoreentered: String(points), actualscorekind: "REAL_SCORE",
+            }],
           }, deadline);
           results.push({ studentDcid, status: "written" });
         } catch (error) {
