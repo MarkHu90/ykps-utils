@@ -42,8 +42,24 @@ const rosterRow = z.object({
 const rosterAliases = new Set(["ownerid", "linkid", "studentdcid", "scoretype", "maxpoints", "hasscore", "rostercount"]);
 type ScoreTarget = z.infer<typeof scorePreview>;
 type ScoreResult = { studentDcid: string; status: "written" | "skipped" | "failed" | "unconfirmed" | "not_attempted"; upstreamStatus?: number };
+const licenseSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+  key: z.string().min(32).max(500),
+  scopes: z.array(z.string().regex(/^[1-9]\d*:[1-9]\d*$/)).min(1),
+});
 const settings = z.object({
-  origin, proxyKey: z.string().min(32), users: z.record(z.string(), z.array(z.string())),
+  origin,
+  licenses: z.array(licenseSchema).min(1).superRefine((licenses, context) => {
+    for (const field of ["id", "key"] as const) {
+      const seen = new Set<string>();
+      for (const [index, license] of licenses.entries()) {
+        if (seen.has(license[field])) {
+          context.addIssue({ code: "custom", path: [index, field], message: `Duplicate license ${field}` });
+        }
+        seen.add(license[field]);
+      }
+    }
+  }),
   scopes: z.record(z.string(), policySchema),
   credentials: z.object({ baseUrl: origin, clientId: z.string().min(1), clientSecret: z.string().min(1) }),
 });
@@ -54,9 +70,12 @@ type Policy = z.infer<typeof policySchema>;
 export function loadAssignments(env: NodeJS.ProcessEnv = process.env): AssignmentSettings | undefined {
   if (!env.MAM_CONFIG_FILE) return undefined;
   const config = JSON.parse(readFileSync(env.MAM_CONFIG_FILE, "utf8"));
-  const result = settings.safeParse({ ...config, proxyKey: env.MAM_PROXY_KEY,
+  const result = settings.safeParse({ ...config,
     credentials: { baseUrl: config.sis, clientId: env.MAM_CLIENT_ID, clientSecret: env.MAM_CLIENT_SECRET } });
-  if (!result.success) throw new Error("Invalid assignment settings or missing MAM credentials");
+  if (!result.success) {
+    const reasons = result.error.issues.map(issue => `${issue.path.join(".") || "config"}: ${issue.message}`);
+    throw new Error(`Invalid assignment settings or missing MAM credentials (${reasons.join("; ")})`);
+  }
   return result.data;
 }
 

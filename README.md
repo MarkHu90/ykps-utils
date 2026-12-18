@@ -11,8 +11,8 @@
 - `POST /v1/email/preview`：渲染邮件模板但不发送
 - `POST /v1/notifications/send`：根据事件类型路由统一通知
 - `POST /v1/powerschool/access-token`：使用 PowerSchool 插件客户端凭据获取 access token
-- `POST /v1/powerschool/assignments/apply`：可选的作业创建与整项删除。仅接受可信 SSO 代理注入的专用 Bearer `MAM_PROXY_KEY` 和 `X-MAM-User`，不接受普通服务密钥。复制 [配置样例](config/mass-assignment.example.json) 为 `config/mass-assignment.json`，配置 `MAM_CONFIG_FILE`、`MAM_CLIENT_ID`、`MAM_CLIENT_SECRET` 和至少 32 字符的独立随机代理密钥。未配置文件时不注册路由。`users` 授权学校号和学年，`categories` 按教师 Users.DCID 配置分类 ID，`modes` 仅允许 `individual`、`shared`、`delete`，默认为空。反向代理必须覆盖身份和 Authorization，保留与 `origin` 完全一致的 HTTPS Origin，禁止自动重试。
-- `POST /v1/powerschool/assignments/scores/preview`、`POST /v1/powerschool/assignments/scores/apply`：为一个作业关联预览名单并提交逐人数字分。默认关闭，沿用作业路由的身份校验。详见[打分接口文档](docs/assignment-scoring.md)。
+- `POST /v1/powerschool/assignments/apply`：可选的作业创建与整项删除。接受 `Authorization: Bearer <学校级 license>`，不接受普通服务密钥。复制 [配置样例](config/mass-assignment.example.json) 为 `config/mass-assignment.json`，配置 `MAM_CONFIG_FILE`、`MAM_CLIENT_ID`、`MAM_CLIENT_SECRET`；用 `npm run license:issue -- --scopes 20:36 --config config/mass-assignment.json` 生成 license 写入 `licenses` 数组。未配置文件时不注册路由。请求必须来自与 `origin` 完全一致的 HTTPS Origin，且配置了 `ALLOWED_ORIGINS` 和 `ALLOWED_HOSTS`。`licenses[].scopes` 授权学校号和学年，`categories` 按教师 Users.DCID 配置分类 ID，`modes` 仅允许 `individual`、`shared`、`delete`，默认为空。审计日志记录 license ID。
+- `POST /v1/powerschool/assignments/scores/preview`、`POST /v1/powerschool/assignments/scores/apply`：为一个作业关联预览名单并提交逐人数字分。默认关闭，沿用作业路由的 license 与 Origin 校验。详见[打分接口文档](docs/assignment-scoring.md)。
 - `GET/POST /v1/wecom/approval/callback`：企业微信审批状态回调（签名校验，不走 Bearer）
 - `POST /v1/wecom/approvals/sync`：按审批单号手动补写 PowerSchool 日志表与 pending list
 - `POST /mcp`：MCP Streamable HTTP（MCP 2026-07-28）
