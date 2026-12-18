@@ -1,6 +1,6 @@
 # 作业逐人打分 API
 
-需要 Mass Assignment Manager 0.3.6 的 `org.school.mam.guard.scoring` PowerQuery。同源反向代理对下列两个精确路径使用与作业 `/apply` 相同的管理员 SSO、授权头覆盖、Origin 保留、禁止上游重试规则；响应等待时间至少 90 秒。以 `scopes["学校号:YearID"].scoring` 单独授权，缺省或 `false` 时两个接口均返回 `403`。
+需要 Mass Assignment Manager 0.3.6+ 的 `org.school.mam.guard.scoring` PowerQuery。两个精确路径使用与作业 `/apply` 相同的学校级 license（`Authorization: Bearer <license>`）与 Origin 校验，直连部署需配置 `ALLOWED_ORIGINS`/`ALLOWED_HOSTS`；响应等待时间至少 90 秒。以 `scopes["学校号:YearID"].scoring` 单独授权，缺省或 `false` 时两个接口均返回 `403`。
 
 ## 预览
 

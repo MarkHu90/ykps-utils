@@ -1,31 +1,32 @@
 import type { FastifyInstance } from "fastify";
 import { AssignmentConflict, AssignmentService, assignmentJob, scoreRequest, type AssignmentSettings } from "../powerschool/assignments.js";
-import { createBearerAuthenticator } from "./auth.js";
+import { createLicenseAuthenticator, type LicensedRequest } from "./auth.js";
 
 export const assignmentPath = "/v1/powerschool/assignments/apply";
 
 export function registerAssignments(app: FastifyInstance, settings: AssignmentSettings, fetch = globalThis.fetch) {
   const service = new AssignmentService(settings.credentials, fetch);
+  const authenticate = createLicenseAuthenticator(settings.licenses);
   let busy = false;
   for (const action of ["preview", "apply"] as const) {
     app.post(`/v1/powerschool/assignments/scores/${action}`, {
-      preHandler: createBearerAuthenticator([settings.proxyKey]), bodyLimit: 16384,
+      preHandler: authenticate, bodyLimit: 16384,
     }, async (request, reply) => {
       reply.header("Cache-Control", "no-store");
-      const user = request.headers["x-mam-user"];
-      if (request.headers.origin !== settings.origin || typeof user !== "string" || !Object.hasOwn(settings.users, user)) {
-        return reply.code(403).send({ message: "Administrator access denied" });
+      const license = (request as LicensedRequest).mamLicense!;
+      if (request.headers.origin !== settings.origin) {
+        return reply.code(403).send({ message: "Origin not allowed" });
       }
       const parsed = scoreRequest.safeParse({ action, job: request.body });
       if (!parsed.success) return reply.code(400).send({ message: "Invalid score request" });
       const job = parsed.data.job;
       const scope = `${job.school}:${job.year}`;
-      if (!settings.users[user]?.includes(scope) || settings.scopes[scope]?.scoring !== true) {
+      if (!license.scopes.includes(scope) || settings.scopes[scope]?.scoring !== true) {
         return reply.code(403).send({ message: "Scoring not authorized for school and year" });
       }
       if (busy) return reply.code(409).send({ message: "Service busy; refresh and preview again" });
       const audit = (outcome: string) => console.log(JSON.stringify({ requestId: request.id, time: new Date().toISOString(),
-        user, scope, assignmentSectionId: job.assignmentSectionId, mode: `score.${action}`, outcome }));
+        license: license.id, scope, assignmentSectionId: job.assignmentSectionId, mode: `score.${action}`, outcome }));
       busy = true;
       try {
         if (parsed.data.action === "preview") return { requestId: request.id, ...await service.previewScores(parsed.data.job) };
@@ -44,24 +45,24 @@ export function registerAssignments(app: FastifyInstance, settings: AssignmentSe
     });
   }
   app.post(assignmentPath, {
-    preHandler: createBearerAuthenticator([settings.proxyKey]), bodyLimit: 131072,
+    preHandler: authenticate, bodyLimit: 131072,
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
-    const user = request.headers["x-mam-user"];
-    if (request.headers.origin !== settings.origin || typeof user !== "string" || !Object.hasOwn(settings.users, user)) {
-      return reply.code(403).send({ message: "Administrator access denied" });
+    const license = (request as LicensedRequest).mamLicense!;
+    if (request.headers.origin !== settings.origin) {
+      return reply.code(403).send({ message: "Origin not allowed" });
     }
     const parsed = assignmentJob.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "Invalid assignment request or confirmation" });
     const job = parsed.data;
     const scope = `${job.school}:${job.year}`;
     const policy = settings.scopes[scope];
-    if (!settings.users[user]?.includes(scope) || !policy?.modes.includes(job.mode)) {
+    if (!license.scopes.includes(scope) || !policy?.modes.includes(job.mode)) {
       return reply.code(403).send({ message: "School, year or operation not authorized" });
     }
     if (busy) return reply.code(409).send({ message: "Service busy; refresh and preview again" });
     const audit = (outcome: string) => console.log(JSON.stringify({
-      requestId: request.id, time: new Date().toISOString(), user, scope, mode: job.mode,
+      requestId: request.id, time: new Date().toISOString(), license: license.id, scope, mode: job.mode,
       ids: job.rows.map(row => row.id), outcome,
     }));
     busy = true;

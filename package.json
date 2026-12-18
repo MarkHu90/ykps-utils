@@ -16,7 +16,8 @@
     "serve:mcp": "node dist/stdio.js",
     "start": "tsx src/index.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "license:issue": "node scripts/issue-license.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",

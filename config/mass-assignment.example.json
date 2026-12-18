@@ -1,6 +1,16 @@
 {
-  "origin": "https://sis.example.org",
-  "sis": "https://sis.example.org",
-  "users": {"admin@example.org": ["20:36"]},
-  "scopes": {"20:36": {"modes": [], "scoring": false, "categories": {"12345": ["647"]}}}
+  "origin": "https://psts.ykpaoschool.cn",
+  "sis": "https://psts.ykpaoschool.cn",
+  "licenses": [],
+  "scopes": {
+    "20:36": {
+      "modes": [],
+      "scoring": false,
+      "categories": {
+        "12345": [
+          "647"
+        ]
+      }
+    }
+  }
 }

@@ -14,13 +14,13 @@ function setup() {
   const app = Fastify();
   const call = vi.fn<typeof fetch>();
   registerAssignments(app, {
-    origin, proxyKey: key, users: { tester: ["20:36"] },
+    origin, licenses: [{ id: "school-20", key, scopes: ["20:36"] }],
     scopes: { "20:36": { modes: ["individual", "shared", "delete"], categories: { "123": ["647"] } } },
     credentials: { baseUrl: origin, clientId: "test", clientSecret: "test" },
   }, call);
   const post = (payload: object, headers = {}) => app.inject({ method: "POST",
     url: "/v1/powerschool/assignments/apply", payload, headers: {
-      origin, authorization: `Bearer ${key}`, "x-mam-user": "tester", ...headers,
+      origin, authorization: `Bearer ${key}`, ...headers,
     } });
   call.mockResolvedValueOnce(Response.json({ access_token: "test", token_type: "Bearer", expires_in: 3600 }));
   return { post, call };

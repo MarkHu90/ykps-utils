@@ -14,14 +14,14 @@ const roster = (existing = "0", type = "POINTS", count = "2") => Response.json({
 function setup(scoring = true) {
   const app = Fastify();
   const fetch = vi.fn<typeof globalThis.fetch>();
-  const settings = { origin, proxyKey: key, users: { tester: ["20:36"] },
+  const settings = { origin, licenses: [{ id: "school-20", key, scopes: ["20:36"] }],
     scopes: { "20:36": { modes: [], categories: {}, scoring } },
     credentials: { baseUrl: origin, clientId: "test", clientSecret: "test" },
   };
   registerAssignments(app, settings, fetch);
   const post = (action: string, payload: object) => app.inject({
     method: "POST", url: `/v1/powerschool/assignments/scores/${action}`, payload,
-    headers: { origin, authorization: `Bearer ${key}`, "x-mam-user": "tester" },
+    headers: { origin, authorization: `Bearer ${key}` },
   });
   fetch.mockResolvedValueOnce(Response.json({ access_token: "test", token_type: "Bearer", expires_in: 3600 }));
   return { post, fetch };
