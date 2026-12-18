@@ -80,8 +80,8 @@ export function loadAssignments(env: NodeJS.ProcessEnv = process.env): Assignmen
 }
 
 export class AssignmentConflict extends Error {}
-class SisHttpError extends Error {
-  constructor(readonly status: number) { super(`SIS HTTP ${status}`); }
+export class SisHttpError extends Error {
+  constructor(readonly status: number, readonly detail = "") { super(`SIS HTTP ${status}`); }
 }
 
 function readAliases(item: Record<string, unknown>, aliases: Set<string>) {
@@ -120,7 +120,10 @@ export class AssignmentService {
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
     });
     if (response.status === 401) this.expires = 0;
-    if (response.status !== expected) throw new SisHttpError(response.status);
+    if (response.status !== expected) {
+      const detail = await response.text().catch(() => "");
+      throw new SisHttpError(response.status, detail.slice(0, 1000));
+    }
     return response;
   }
 

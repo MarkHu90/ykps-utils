@@ -1,8 +1,28 @@
 import type { FastifyInstance } from "fastify";
-import { AssignmentConflict, AssignmentService, assignmentJob, scoreRequest, type AssignmentSettings } from "../powerschool/assignments.js";
+import { AssignmentConflict, AssignmentService, SisHttpError, assignmentJob, scoreRequest, type AssignmentSettings } from "../powerschool/assignments.js";
+import { PowerSchoolError } from "../powerschool/service.js";
 import { createLicenseAuthenticator, type LicensedRequest } from "./auth.js";
 
 export const assignmentPath = "/v1/powerschool/assignments/apply";
+
+function upstreamReason(error: unknown): string {
+  if (error instanceof SisHttpError) return `SIS HTTP ${error.status}`;
+  if (error instanceof PowerSchoolError) return error.message;
+  if (error instanceof Error && error.name === "ZodError") return "unexpected SIS response";
+  return "upstream request failed";
+}
+
+function logUpstreamFailure(requestId: string, context: Record<string, string>, error: unknown) {
+  const entry: Record<string, unknown> = {
+    requestId, time: new Date().toISOString(), ...context,
+    errorName: error instanceof Error ? error.name : "UnknownError",
+  };
+  if (error instanceof SisHttpError) {
+    entry.upstreamStatus = error.status;
+    if (error.detail) entry.upstreamBody = error.detail;
+  } else if (error instanceof Error) entry.errorMessage = error.message.slice(0, 300);
+  console.error(JSON.stringify(entry));
+}
 
 export function registerAssignments(app: FastifyInstance, settings: AssignmentSettings, fetch = globalThis.fetch) {
   const service = new AssignmentService(settings.credentials, fetch);
@@ -37,8 +57,9 @@ export function registerAssignments(app: FastifyInstance, settings: AssignmentSe
       } catch (error) {
         const conflict = error instanceof AssignmentConflict;
         audit(conflict ? "invalid roster or scores" : "preflight failed");
+        if (!conflict) logUpstreamFailure(request.id, { license: license.id, scope, mode: `score.${action}` }, error);
         return reply.code(conflict ? 409 : 502).send({ requestId: request.id,
-          message: conflict ? error.message : "Unable to verify assignment roster" });
+          message: conflict ? error.message : `Unable to verify assignment roster (${upstreamReason(error)})` });
       } finally {
         busy = false;
       }
@@ -73,8 +94,9 @@ export function registerAssignments(app: FastifyInstance, settings: AssignmentSe
       return { requestId: request.id, message };
     } catch (error) {
       const conflict = error instanceof AssignmentConflict;
-      const message = conflict ? error.message : "Unconfirmed — check SIS before retrying";
+      const message = conflict ? error.message : `Unconfirmed — check SIS before retrying (${upstreamReason(error)})`;
       audit(message);
+      if (!conflict) logUpstreamFailure(request.id, { license: license.id, scope, mode: job.mode }, error);
       return reply.code(conflict ? 409 : 502).send({ requestId: request.id, message });
     } finally {
       busy = false;

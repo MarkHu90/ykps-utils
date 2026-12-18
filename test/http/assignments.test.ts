@@ -104,6 +104,14 @@ describe("assignment gateway", () => {
     expect(call).toHaveBeenCalledTimes(4);
   });
 
+  it("reports the failing SIS status on an upstream error", async () => {
+    const { post, call } = setup();
+    call.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const response = await post(shared);
+    expect(response.statusCode).toBe(502);
+    expect(response.json().message).toContain("SIS HTTP 403");
+  });
+
   it("deletes only matching links without forcing", async () => {
     const { post, call } = setup();
     call.mockResolvedValueOnce(Response.json({ record: records.slice(0, 1) }))
